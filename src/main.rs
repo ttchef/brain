@@ -1,11 +1,12 @@
 use core::fmt;
-use std::env;
 use std::error::Error;
-use std::fs::{File, OpenOptions, create_dir_all, write};
-use std::io::Read;
+use std::fs::{OpenOptions, create_dir_all, read_to_string, write};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::{env, io};
+
+use crate::BrainError::MissingTitle;
 
 #[derive(Debug)]
 enum BrainError {
@@ -16,6 +17,7 @@ enum BrainError {
     MissingClosingBrace,
     MissingTitle,
     EntryNotFound,
+    InvalidEntry,
 }
 
 impl fmt::Display for BrainError {
@@ -28,6 +30,7 @@ impl fmt::Display for BrainError {
             BrainError::MissingClosingBrace => "missing closing brace",
             BrainError::MissingTitle => "missing title",
             BrainError::EntryNotFound => "entry not found",
+            BrainError::InvalidEntry => "invalid entry",
         };
         write!(f, "{msg}")
     }
@@ -49,6 +52,19 @@ struct Entry {
     tags: Vec<String>,
     links: Vec<String>,
     text: String,
+}
+
+impl Entry {
+    fn valid(&self) -> Result<(), BrainError> {
+        let bad = self.title.contains(']')
+            || self.text.contains('"')
+            || self.tags.iter().chain(&self.links).any(|s| s.contains(')'));
+        if bad {
+            Err(BrainError::InvalidEntry)
+        } else {
+            Ok(())
+        }
+    }
 }
 
 impl fmt::Display for Entry {
@@ -75,13 +91,11 @@ impl Config {
 
         let entry_file = config_dir.join("entries.txt");
 
-        let mut data = String::new();
-        if !entry_file.exists() {
-            let _ = File::create(&entry_file)?;
-        } else {
-            let mut file = File::open(&entry_file)?;
-            file.read_to_string(&mut data)?;
-        }
+        let data = match read_to_string(&entry_file) {
+            Ok(d) => d,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e.into()),
+        };
 
         Ok(Config {
             entries: parse_entries(&data)?,
@@ -222,8 +236,8 @@ fn add(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
 
         match active {
             Active::Entry => push_word(&mut entry.title, &arg),
-            Active::Tags => entry.tags.push(arg),
-            Active::Links => entry.links.push(arg),
+            Active::Tags => entry.tags.extend(split_list(&arg)),
+            Active::Links => entry.links.extend(split_list(&arg)),
             Active::Text => push_word(&mut entry.text, &arg),
         }
     }
@@ -231,6 +245,8 @@ fn add(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
     if entry.title.is_empty() {
         return Err(BrainError::MissingTitle.into());
     }
+
+    entry.valid()?;
 
     let mut file = OpenOptions::new()
         .create(true)
@@ -243,7 +259,11 @@ fn add(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
 }
 
 fn rm(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
-    let title = args.next().ok_or(BrainError::MissingTitle)?;
+    let title = args.collect::<Vec<_>>().join(" ");
+
+    if title.is_empty() {
+        return Err(MissingTitle.into());
+    }
 
     let kept: Vec<&Entry> = config
         .entries
