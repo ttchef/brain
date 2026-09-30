@@ -436,6 +436,28 @@ fn help() {
     // file
     println!("\t'{}'\t{usage}: brain file", "file".red().bold());
     println!("\t\tPrints out the path to the config file");
+    // open
+    println!("\t'{}'\t{usage}: brain open <index>", "open".red().bold());
+    println!("\t\tOpens all the links of an entry in your web browser");
+}
+
+fn open_links(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
+    let i: usize = args
+        .next()
+        .ok_or(BrainError::MissingTitle)?
+        .parse()
+        .map_err(|_| "expected an entry index, see 'brain show titles'")?;
+
+    let entry = config.entries.get(i).ok_or(BrainError::EntryNotFound)?;
+    if entry.links.is_empty() {
+        return Err("that entry has no links".into());
+    }
+
+    for link in &entry.links {
+        open::that(link)?;
+        println!("{} {}", "Opened".green().bold(), link.blue().underline());
+    }
+    Ok(())
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
@@ -470,6 +492,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         "rm" => rm(&config, &mut args)?,
         "get" => get(&config, &mut args)?,
         "show" => show(&config, &mut args)?,
+        "open" => open_links(&config, &mut args)?,
         _ => return Err(BrainError::UnknownOperation.into()),
     }
     Ok(())
