@@ -13,7 +13,6 @@ use crate::BrainError::MissingTitle;
 #[derive(Debug)]
 enum BrainError {
     FailedToFindConfigDir,
-    MissingOperation,
     UnknownOperation,
     MissingOpenBrace,
     MissingClosingBrace,
@@ -21,14 +20,13 @@ enum BrainError {
     EntryNotFound,
     InvalidEntry,
     MissingShowParameter,
-    UnkownShowParameter,
+    UnknownShowParameter,
 }
 
 impl fmt::Display for BrainError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let msg = match self {
             BrainError::FailedToFindConfigDir => "failed to find config dir",
-            BrainError::MissingOperation => "missing operation",
             BrainError::UnknownOperation => "unknown operation",
             BrainError::MissingOpenBrace => "missing open brace",
             BrainError::MissingClosingBrace => "missing closing brace",
@@ -36,7 +34,7 @@ impl fmt::Display for BrainError {
             BrainError::EntryNotFound => "entry not found",
             BrainError::InvalidEntry => "invalid entry",
             BrainError::MissingShowParameter => "missing show parameter",
-            BrainError::UnkownShowParameter => "unkown show parameter",
+            BrainError::UnknownShowParameter => "unknown show parameter",
         };
         write!(f, "{msg}")
     }
@@ -295,6 +293,22 @@ fn rm(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
         return Err(MissingTitle.into());
     }
 
+    if let Ok(i) = title.parse::<usize>() {
+        if i >= config.entries.len() {
+            return Err(BrainError::EntryNotFound.into());
+        }
+        let kept: Vec<&Entry> = config
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i)
+            .map(|(_, e)| e)
+            .collect();
+        config.write_entries(&kept)?;
+        println!("{} entry {i}", "Removed".green().bold());
+        return Ok(());
+    }
+
     let kept: Vec<&Entry> = config
         .entries
         .iter()
@@ -357,7 +371,7 @@ fn show(config: &Config, args: &mut env::Args) -> Result<(), BrainError> {
                 );
             }
         }
-        _ => return Err(BrainError::UnkownShowParameter),
+        _ => return Err(BrainError::UnknownShowParameter),
     }
 
     Ok(())
@@ -366,18 +380,21 @@ fn show(config: &Config, args: &mut env::Args) -> Result<(), BrainError> {
 fn help() {
     let usage = "Usage".yellow().bold();
 
+    // Overall
     println!(
         "{} is a note taking program where you can save entries in an",
         "brain".green().bold()
     );
     println!("ordered fashion with a tags system to easly search for specific entries\n");
     println!("Commands: ");
+    // add
     println!(
         "\t'{}'\t{usage}: brain add <title> --tags <tags> --links <links> --text <text>",
         "add".red().bold()
     );
     println!("\t\tAdds a new entry to the list");
     println!("\t\tNotice that you can leave out anything you dont need except the title");
+    // rm
     println!(
         "\t'{}'\t{usage}: brain rm <title> --tags <tags>",
         "rm".red().bold()
@@ -385,11 +402,17 @@ fn help() {
     println!("\t\tWill remove the fitting entries from the list");
     println!("\t\tNotice that you can leave title or tags empty of you dont want to select those.");
     println!(
+        "\t\tYou can also remove by index which you get from the '{}' command when listing titles",
+        "show".red().bold()
+    );
+    // get
+    println!(
         "\t'{}'\t{usage}: brain get <title> --tags <tags>",
         "get".red().bold()
     );
     println!("\t\tPrints out all the entries fitting the condition");
     println!("\t\tNotice you can leave out title or tags if you dont need them");
+    // show
     println!(
         "\t'{}'\t{usage}: brain show <either 'titles or 'tags'>",
         "show".red().bold()
@@ -398,23 +421,42 @@ fn help() {
     println!(
         "\t\tWith the option of tags it will print out every tag in the list and how often it occurs"
     );
+    // help
     println!("\t'{}'\t{usage}: brain help", "help".red().bold());
     println!("\t\tPrint out this help window");
+    // file
+    println!("\t'{}'\t{usage}: brain file", "file".red().bold());
+    println!("\t\tPrints out the path to the config file");
+}
+
+fn file(config: &Config) {
+    println!(
+        "Entries file path: {}",
+        config.config_file.to_string_lossy().magenta().bold()
+    );
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let config = Config::new()?;
     let mut args = env::args();
-
     let _program = args.next().unwrap();
-    let operation = args.next().ok_or(BrainError::MissingOperation)?;
+
+    let Some(operation) = args.next() else {
+        help();
+        return Ok(());
+    };
+    if operation == "help" {
+        help();
+        return Ok(());
+    }
+
+    let config = Config::new()?;
 
     match operation.as_str() {
         "add" => add(&config, &mut args)?,
         "rm" => rm(&config, &mut args)?,
         "get" => get(&config, &mut args)?,
         "show" => show(&config, &mut args)?,
-        "help" => help(),
+        "file" => file(&config),
         _ => return Err(BrainError::UnknownOperation.into()),
     }
     Ok(())
