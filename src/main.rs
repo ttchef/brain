@@ -21,22 +21,23 @@ enum BrainError {
     InvalidEntry,
     MissingShowParameter,
     UnknownShowParameter,
+    AtLine(usize, Box<BrainError>),
 }
 
 impl fmt::Display for BrainError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let msg = match self {
-            BrainError::FailedToFindConfigDir => "failed to find config dir",
-            BrainError::UnknownOperation => "unknown operation",
-            BrainError::MissingOpenBrace => "missing open brace",
-            BrainError::MissingClosingBrace => "missing closing brace",
-            BrainError::MissingTitle => "missing title",
-            BrainError::EntryNotFound => "entry not found",
-            BrainError::InvalidEntry => "invalid entry",
-            BrainError::MissingShowParameter => "missing show parameter",
-            BrainError::UnknownShowParameter => "unknown show parameter",
-        };
-        write!(f, "{msg}")
+        match self {
+            BrainError::FailedToFindConfigDir => write!(f, "failed to find config dir"),
+            BrainError::UnknownOperation => write!(f, "unknown operation"),
+            BrainError::MissingOpenBrace => write!(f, "missing open brace"),
+            BrainError::MissingClosingBrace => write!(f, "missing closing brace"),
+            BrainError::MissingTitle => write!(f, "missing title"),
+            BrainError::EntryNotFound => write!(f, "entry not found"),
+            BrainError::InvalidEntry => write!(f, "invalid entry"),
+            BrainError::MissingShowParameter => write!(f, "missing show parameter"),
+            BrainError::UnknownShowParameter => write!(f, "unknown show parameter"),
+            BrainError::AtLine(line, cause) => write!(f, "config file line {line}: {cause}"),
+        }
     }
 }
 
@@ -144,9 +145,17 @@ fn parse_entries(input: &str) -> Result<Vec<Entry>, BrainError> {
     let mut remaining = input;
 
     while !remaining.trim().is_empty() {
-        let (entry, rest) = parse_entry(remaining)?;
-        entries.push(entry);
-        remaining = rest;
+        match parse_entry(remaining) {
+            Ok((entry, rest)) => {
+                entries.push(entry);
+                remaining = rest;
+            }
+            Err(e) => {
+                let offset = input.len() - remaining.trim_start().len();
+                let line = input[..offset].matches('\n').count() + 1;
+                return Err(BrainError::AtLine(line, Box::new(e)));
+            }
+        }
     }
     Ok(entries)
 }
