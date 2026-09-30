@@ -1,3 +1,4 @@
+use colored::Colorize;
 use core::fmt;
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -68,6 +69,28 @@ impl Entry {
             Err(BrainError::InvalidEntry)
         } else {
             Ok(())
+        }
+    }
+
+    fn print_pretty(&self) {
+        println!("{}", self.title.bold().cyan());
+
+        if !self.tags.is_empty() {
+            let tags = self
+                .tags
+                .iter()
+                .map(|t| format!("#{t}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            println!("  {}", tags.yellow());
+        }
+
+        for link in &self.links {
+            println!("  {} {}", "->".dimmed(), link.blue().underline());
+        }
+
+        for line in self.text.lines() {
+            println!("  {}", line);
         }
     }
 }
@@ -260,6 +283,8 @@ fn add(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
     writeln!(file)?;
     write!(file, "{entry}")?;
 
+    println!("{} entry '{}'", "Added".green().bold(), entry.title.cyan());
+
     Ok(())
 }
 
@@ -283,7 +308,8 @@ fn rm(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
 
     config.write_entries(&kept)?;
     println!(
-        "Removed {removed} entr{}",
+        "{} {removed} entr{}",
+        "Removed".green().bold(),
         if removed == 1 { "y" } else { "ies" }
     );
 
@@ -303,7 +329,7 @@ fn get(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
         if i > 0 {
             println!();
         }
-        print!("{entry}");
+        entry.print_pretty();
     }
 
     Ok(())
@@ -314,11 +340,9 @@ fn show(config: &Config, args: &mut env::Args) -> Result<(), BrainError> {
 
     match what.as_str() {
         "titles" => {
-            config
-                .entries
-                .iter()
-                .enumerate()
-                .for_each(|(i, e)| println!("{i}: {}", e.title));
+            for (i, e) in config.entries.iter().enumerate() {
+                println!("{} {}", format!("{i}:").dimmed(), e.title.cyan());
+            }
         }
         "tags" => {
             let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
@@ -326,7 +350,11 @@ fn show(config: &Config, args: &mut env::Args) -> Result<(), BrainError> {
                 *counts.entry(tag.as_str()).or_insert(0) += 1;
             }
             for (tag, n) in counts {
-                println!("{tag} ({n})");
+                println!(
+                    "{} {}",
+                    format!("#{tag}").yellow(),
+                    format!("({n})").dimmed()
+                );
             }
         }
         _ => return Err(BrainError::UnkownShowParameter),
@@ -356,7 +384,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Error: {e}");
+            eprintln!("{} {e}", "Error:".red().bold());
             ExitCode::FAILURE
         }
     }
