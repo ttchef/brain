@@ -1,7 +1,7 @@
 use core::fmt;
 use std::env;
 use std::error::Error;
-use std::fs::{File, OpenOptions, create_dir_all};
+use std::fs::{File, OpenOptions, create_dir_all, write};
 use std::io::Read;
 use std::io::Write;
 use std::path::PathBuf;
@@ -15,6 +15,7 @@ enum BrainError {
     MissingOpenBrace,
     MissingClosingBrace,
     MissingTitle,
+    EntryNotFound,
 }
 
 impl fmt::Display for BrainError {
@@ -26,42 +27,13 @@ impl fmt::Display for BrainError {
             BrainError::MissingOpenBrace => "missing open brace",
             BrainError::MissingClosingBrace => "missing closing brace",
             BrainError::MissingTitle => "missing title",
+            BrainError::EntryNotFound => "entry not found",
         };
         write!(f, "{msg}")
     }
 }
 
 impl Error for BrainError {}
-
-struct Config {
-    entries_str: String,
-    config_file: PathBuf,
-}
-
-impl Config {
-    fn new() -> Result<Self, Box<dyn Error>> {
-        let config_dir = dirs::config_dir()
-            .ok_or(BrainError::FailedToFindConfigDir)?
-            .join("brain");
-
-        create_dir_all(&config_dir)?;
-
-        let entry_file = config_dir.join("entries.txt");
-
-        let mut data = String::new();
-        if !entry_file.exists() {
-            let _ = File::create(&entry_file)?;
-        } else {
-            let mut file = File::open(&entry_file)?;
-            file.read_to_string(&mut data)?;
-        }
-
-        Ok(Config {
-            entries_str: data,
-            config_file: entry_file,
-        })
-    }
-}
 
 #[derive(Clone, Copy)]
 enum Active {
@@ -85,6 +57,45 @@ impl fmt::Display for Entry {
         writeln!(f, "({})", self.tags.join(", "))?;
         writeln!(f, "({})", self.links.join(", "))?;
         writeln!(f, "\"{}\"", self.text)
+    }
+}
+
+struct Config {
+    config_file: PathBuf,
+    entries: Vec<Entry>,
+}
+
+impl Config {
+    fn new() -> Result<Self, Box<dyn Error>> {
+        let config_dir = dirs::config_dir()
+            .ok_or(BrainError::FailedToFindConfigDir)?
+            .join("brain");
+
+        create_dir_all(&config_dir)?;
+
+        let entry_file = config_dir.join("entries.txt");
+
+        let mut data = String::new();
+        if !entry_file.exists() {
+            let _ = File::create(&entry_file)?;
+        } else {
+            let mut file = File::open(&entry_file)?;
+            file.read_to_string(&mut data)?;
+        }
+
+        Ok(Config {
+            entries: parse_entries(&data)?,
+            config_file: entry_file,
+        })
+    }
+
+    fn write_entries(&self, entries: &[&Entry]) -> std::io::Result<()> {
+        let out = entries
+            .iter()
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        write(&self.config_file, out)
     }
 }
 
@@ -190,12 +201,31 @@ fn add(config: Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn rm(config: Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
+    let title = args.next().ok_or(BrainError::MissingTitle)?;
+
+    let kept: Vec<&Entry> = config
+        .entries
+        .iter()
+        .filter(|e| !e.title.eq_ignore_ascii_case(&title))
+        .collect();
+
+    let removed = config.entries.len() - kept.len();
+    if removed == 0 {
+        return Err(BrainError::EntryNotFound.into());
+    }
+
+    config.write_entries(&kept)?;
+    println!(
+        "Removed {removed} entr{}",
+        if removed == 1 { "y" } else { "ies" }
+    );
+
+    Ok(())
+}
+
 fn run() -> Result<(), Box<dyn Error>> {
     let config = Config::new()?;
-    let entries = parse_entries(config.entries_str.as_str())?;
-
-    dbg!(entries);
-
     let mut args = env::args();
 
     let _program = args.next().unwrap();
@@ -203,6 +233,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     match operation.as_str() {
         "add" => add(config, &mut args)?,
+        "rm" => rm(config, &mut args)?,
         "get" => println!("Getting smth"),
         _ => return Err(BrainError::UnknownOperation.into()),
     }
