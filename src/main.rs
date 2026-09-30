@@ -110,13 +110,9 @@ struct Config {
 
 impl Config {
     fn new() -> Result<Self, Box<dyn Error>> {
-        let config_dir = dirs::config_dir()
-            .ok_or(BrainError::FailedToFindConfigDir)?
-            .join("brain");
+        let entry_file = config_path()?;
 
-        create_dir_all(&config_dir)?;
-
-        let entry_file = config_dir.join("entries.txt");
+        create_dir_all(&entry_file.parent().unwrap())?;
 
         let data = match read_to_string(&entry_file) {
             Ok(d) => d,
@@ -138,6 +134,14 @@ impl Config {
             .join("\n");
         write(&self.config_file, out)
     }
+}
+
+fn config_path() -> Result<PathBuf, Box<dyn Error>> {
+    let config_dir = dirs::config_dir()
+        .ok_or(BrainError::FailedToFindConfigDir)?
+        .join("brain")
+        .join("entries.txt");
+    Ok(config_dir)
 }
 
 fn parse_entries(input: &str) -> Result<Vec<Entry>, BrainError> {
@@ -404,12 +408,8 @@ fn help() {
     println!("\t\tAdds a new entry to the list");
     println!("\t\tNotice that you can leave out anything you dont need except the title");
     // rm
-    println!(
-        "\t'{}'\t{usage}: brain rm <title> --tags <tags>",
-        "rm".red().bold()
-    );
+    println!("\t'{}'\t{usage}: brain rm <title/index>", "rm".red().bold());
     println!("\t\tWill remove the fitting entries from the list");
-    println!("\t\tNotice that you can leave title or tags empty of you dont want to select those.");
     println!(
         "\t\tYou can also remove by index which you get from the '{}' command when listing titles",
         "show".red().bold()
@@ -438,13 +438,6 @@ fn help() {
     println!("\t\tPrints out the path to the config file");
 }
 
-fn file(config: &Config) {
-    println!(
-        "Entries file path: {}",
-        config.config_file.to_string_lossy().magenta().bold()
-    );
-}
-
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args();
     let _program = args.next().unwrap();
@@ -453,9 +446,21 @@ fn run() -> Result<(), Box<dyn Error>> {
         help();
         return Ok(());
     };
-    if operation == "help" {
-        help();
-        return Ok(());
+
+    // Operations before loading
+    match operation.as_str() {
+        "help" => {
+            help();
+            return Ok(());
+        }
+        "file" => {
+            println!(
+                "Config path: {}",
+                config_path()?.to_string_lossy().magenta().bold()
+            );
+            return Ok(());
+        }
+        _ => {}
     }
 
     let config = Config::new()?;
@@ -465,7 +470,6 @@ fn run() -> Result<(), Box<dyn Error>> {
         "rm" => rm(&config, &mut args)?,
         "get" => get(&config, &mut args)?,
         "show" => show(&config, &mut args)?,
-        "file" => file(&config),
         _ => return Err(BrainError::UnknownOperation.into()),
     }
     Ok(())
