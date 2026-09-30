@@ -146,6 +146,47 @@ fn split_list(s: &str) -> Vec<String> {
         .collect()
 }
 
+struct Query {
+    title: String,
+    tags: Vec<String>,
+}
+
+impl Query {
+    fn parse(args: &mut env::Args) -> Self {
+        let mut query = Query {
+            title: String::new(),
+            tags: Vec::new(),
+        };
+        let mut in_tags = false;
+
+        for arg in args {
+            if arg == "--tags" {
+                in_tags = true;
+                continue;
+            }
+
+            if in_tags {
+                query.tags.extend(split_list(&arg));
+            } else {
+                push_word(&mut query.title, &arg);
+            }
+        }
+
+        query
+    }
+
+    fn matches(&self, entry: &Entry) -> bool {
+        let title_ok = self.title.is_empty() || entry.title.contains(&self.title);
+
+        let tags_ok = self
+            .tags
+            .iter()
+            .all(|wanted| entry.tags.iter().any(|t| t.eq(wanted)));
+
+        title_ok && tags_ok
+    }
+}
+
 fn push_word(s: &mut String, word: &str) {
     if !s.is_empty() {
         s.push(' ');
@@ -153,7 +194,7 @@ fn push_word(s: &mut String, word: &str) {
     s.push_str(word);
 }
 
-fn add(config: Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
+fn add(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
     let mut entry = Entry {
         title: String::new(),
         tags: Vec::new(),
@@ -201,13 +242,13 @@ fn add(config: Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn rm(config: Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
+fn rm(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
     let title = args.next().ok_or(BrainError::MissingTitle)?;
 
     let kept: Vec<&Entry> = config
         .entries
         .iter()
-        .filter(|e| !e.title.eq_ignore_ascii_case(&title))
+        .filter(|e| !e.title.eq(&title))
         .collect();
 
     let removed = config.entries.len() - kept.len();
@@ -224,6 +265,25 @@ fn rm(config: Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn get(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
+    let query = Query::parse(args);
+
+    let found: Vec<&Entry> = config.entries.iter().filter(|e| query.matches(e)).collect();
+
+    if found.is_empty() {
+        return Err(BrainError::EntryNotFound.into());
+    }
+
+    for (i, entry) in found.iter().enumerate() {
+        if i > 0 {
+            println!();
+        }
+        print!("{entry}");
+    }
+
+    Ok(())
+}
+
 fn run() -> Result<(), Box<dyn Error>> {
     let config = Config::new()?;
     let mut args = env::args();
@@ -232,9 +292,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     let operation = args.next().ok_or(BrainError::MissingOperation)?;
 
     match operation.as_str() {
-        "add" => add(config, &mut args)?,
-        "rm" => rm(config, &mut args)?,
-        "get" => println!("Getting smth"),
+        "add" => add(&config, &mut args)?,
+        "rm" => rm(&config, &mut args)?,
+        "get" => get(&config, &mut args)?,
         _ => return Err(BrainError::UnknownOperation.into()),
     }
     Ok(())
