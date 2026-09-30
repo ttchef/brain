@@ -1,4 +1,5 @@
 use core::fmt;
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs::{OpenOptions, create_dir_all, read_to_string, write};
 use std::io::Write;
@@ -18,6 +19,8 @@ enum BrainError {
     MissingTitle,
     EntryNotFound,
     InvalidEntry,
+    MissingShowParameter,
+    UnkownShowParameter,
 }
 
 impl fmt::Display for BrainError {
@@ -31,6 +34,8 @@ impl fmt::Display for BrainError {
             BrainError::MissingTitle => "missing title",
             BrainError::EntryNotFound => "entry not found",
             BrainError::InvalidEntry => "invalid entry",
+            BrainError::MissingShowParameter => "missing show parameter",
+            BrainError::UnkownShowParameter => "unkown show parameter",
         };
         write!(f, "{msg}")
     }
@@ -304,6 +309,32 @@ fn get(config: &Config, args: &mut env::Args) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn show(config: &Config, args: &mut env::Args) -> Result<(), BrainError> {
+    let what = args.next().ok_or(BrainError::MissingShowParameter)?;
+
+    match what.as_str() {
+        "titles" => {
+            config
+                .entries
+                .iter()
+                .enumerate()
+                .for_each(|(i, e)| println!("{i}: {}", e.title));
+        }
+        "tags" => {
+            let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+            for tag in config.entries.iter().flat_map(|e| &e.tags) {
+                *counts.entry(tag.as_str()).or_insert(0) += 1;
+            }
+            for (tag, n) in counts {
+                println!("{tag} ({n})");
+            }
+        }
+        _ => return Err(BrainError::UnkownShowParameter),
+    }
+
+    Ok(())
+}
+
 fn run() -> Result<(), Box<dyn Error>> {
     let config = Config::new()?;
     let mut args = env::args();
@@ -315,6 +346,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         "add" => add(&config, &mut args)?,
         "rm" => rm(&config, &mut args)?,
         "get" => get(&config, &mut args)?,
+        "show" => show(&config, &mut args)?,
         _ => return Err(BrainError::UnknownOperation.into()),
     }
     Ok(())
