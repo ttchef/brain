@@ -73,7 +73,7 @@ impl Entry {
     }
 
     fn print_pretty(&self) {
-        println!("{}", self.title.bold().cyan());
+        println!("[{}]", self.title.bold().cyan());
 
         if !self.tags.is_empty() {
             let tags = self
@@ -363,6 +363,45 @@ fn show(config: &Config, args: &mut env::Args) -> Result<(), BrainError> {
     Ok(())
 }
 
+fn help() {
+    let usage = "Usage".yellow().bold();
+
+    println!(
+        "{} is a note taking program where you can save entries in an",
+        "brain".green().bold()
+    );
+    println!("ordered fashion with a tags system to easly search for specific entries\n");
+    println!("Commands: ");
+    println!(
+        "\t'{}'\t{usage}: brain add <title> --tags <tags> --links <links> --text <text>",
+        "add".red().bold()
+    );
+    println!("\t\tAdds a new entry to the list");
+    println!("\t\tNotice that you can leave out anything you dont need except the title");
+    println!(
+        "\t'{}'\t{usage}: brain rm <title> --tags <tags>",
+        "rm".red().bold()
+    );
+    println!("\t\tWill remove the fitting entries from the list");
+    println!("\t\tNotice that you can leave title or tags empty of you dont want to select those.");
+    println!(
+        "\t'{}'\t{usage}: brain get <title> --tags <tags>",
+        "get".red().bold()
+    );
+    println!("\t\tPrints out all the entries fitting the condition");
+    println!("\t\tNotice you can leave out title or tags if you dont need them");
+    println!(
+        "\t'{}'\t{usage}: brain show <either 'titles or 'tags'>",
+        "show".red().bold()
+    );
+    println!("\t\tWith the option of titles it will print out every title in the list");
+    println!(
+        "\t\tWith the option of tags it will print out every tag in the list and how often it occurs"
+    );
+    println!("\t'{}'\t{usage}: brain help", "help".red().bold());
+    println!("\t\tPrint out this help window");
+}
+
 fn run() -> Result<(), Box<dyn Error>> {
     let config = Config::new()?;
     let mut args = env::args();
@@ -375,6 +414,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         "rm" => rm(&config, &mut args)?,
         "get" => get(&config, &mut args)?,
         "show" => show(&config, &mut args)?,
+        "help" => help(),
         _ => return Err(BrainError::UnknownOperation.into()),
     }
     Ok(())
